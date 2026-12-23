@@ -25,6 +25,47 @@ Dayflow brings the everyday HR workflow into one polished workspace: attendance,
 
 The application is built as a full-stack Next.js App Router application. Supabase provides authentication, PostgreSQL storage, and row-level access controls; Next.js Server Actions coordinate sensitive writes on the server.
 
+## Architecture at a glance
+
+```mermaid
+flowchart TD
+    Visitor[Employee or HR user] --> Auth[Authentication pages]
+    Auth --> AuthActions[Auth server actions]
+    AuthActions --> SupabaseAuth[Supabase Auth]
+
+    Visitor --> Proxy[Next.js proxy and session refresh]
+    Proxy --> RoleCheck{Authenticated role}
+    RoleCheck -->|Employee| EmployeePortal[Employee portal]
+    RoleCheck -->|HR| HRPortal[HR portal]
+
+    subgraph Employee[Employee workspace]
+        EmployeePortal --> EmployeeDashboard[Dashboard]
+        EmployeePortal --> EmployeeAttendance[Attendance]
+        EmployeePortal --> EmployeeLeave[Leave requests]
+        EmployeePortal --> EmployeeProfile[Tabbed profile and salary]
+    end
+
+    subgraph HR[HR workspace]
+        HRPortal --> HRDashboard[Workforce status dashboard]
+        HRPortal --> HRAttendance[Company attendance]
+        HRPortal --> HRLeave[Leave approvals]
+        HRPortal --> HREmployees[Employee profiles]
+    end
+
+    EmployeeAttendance --> Actions[Server actions]
+    EmployeeLeave --> Actions
+    EmployeeProfile --> Actions
+    HRAttendance --> Actions
+    HRLeave --> Actions
+    HREmployees --> Actions
+
+    Actions --> Database[(Supabase PostgreSQL)]
+    Actions --> Storage[Supabase Storage: avatars]
+    Database --> RLS[Row Level Security]
+```
+
+Dayflow keeps the browser interface, protected server operations, and managed platform services clearly separated. The proxy restores the authenticated session before protected routes are served, while Server Actions validate the current user before creating attendance records, updating profiles, or processing leave decisions.
+
 ## Screens
 
 The following product tour shows how Dayflow presents the right information and actions for each role. The shared top bar remains available throughout the application, providing contextual navigation, attendance controls, notifications, and quick access to the user profile.
@@ -320,10 +361,6 @@ dayflow/
 ├── proxy.ts                    # Session refresh and route protection
 └── package.json
 ```
-
-## License
-
-This project is private and intended for internal or portfolio use unless a license is added.
 
 <p align="center">
   Built to make every workday more aligned.
