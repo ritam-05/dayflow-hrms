@@ -1,60 +1,83 @@
 import { createClient } from '@/lib/supabase/server'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Badge } from '@/components/ui/badge'
+
+function calcHours(checkIn: string, checkOut: string | null) {
+  if (!checkOut) return { work: '--', extra: '--' }
+  const diffMs = new Date(checkOut).getTime() - new Date(checkIn).getTime()
+  const totalMins = Math.max(0, Math.floor(diffMs / 60000))
+  const hrs = Math.floor(totalMins / 60)
+  const mins = totalMins % 60
+  const extraMins = Math.max(0, totalMins - 480) // > 8 hrs
+  const exH = Math.floor(extraMins / 60)
+  const exM = extraMins % 60
+  return {
+    work: `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
+    extra: `${String(exH).padStart(2, '0')}:${String(exM).padStart(2, '0')}`,
+  }
+}
 
 export default async function AdminAttendancePage() {
   const supabase = await createClient()
-
-  // Fetch today's attendance joined with profiles
   const today = new Date().toISOString().split('T')[0]
+
   const { data: records } = await supabase
     .from('attendance')
-    .select(`*, profiles(full_name, employee_id)`)
+    .select('*, profiles(full_name, employee_id)')
     .eq('date', today)
+    .order('check_in', { ascending: true })
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto mt-4">
-      <div>
-        <h2 className="text-3xl font-bold tracking-tight">Company Attendance</h2>
-        <p className="text-zinc-400">View daily and weekly attendance records for all employees.</p>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold">Attendance</h1>
+          <p className="text-sm text-zinc-400">
+            {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'long', year: 'numeric' })}
+          </p>
+        </div>
       </div>
 
-      <Card className="bg-zinc-900/50 border-zinc-800">
-        <CardHeader>
-          <CardTitle>Today's Log ({today})</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow className="border-zinc-800">
-                <TableHead>Employee</TableHead>
-                <TableHead>Check In</TableHead>
-                <TableHead>Check Out</TableHead>
-                <TableHead>Status</TableHead>
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow className="border-zinc-800">
+              <TableHead>Employee</TableHead>
+              <TableHead>Check In</TableHead>
+              <TableHead>Check Out</TableHead>
+              <TableHead>Work Hours</TableHead>
+              <TableHead>Extra Hours</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!records?.length ? (
+              <TableRow>
+                <TableCell colSpan={5} className="text-center py-8 text-zinc-400">
+                  No attendance records for today.
+                </TableCell>
               </TableRow>
-            </TableHeader>
-            <TableBody>
-              {records?.length === 0 ? (
-                <TableRow><TableCell colSpan={4} className="text-center py-4">No records for today.</TableCell></TableRow>
-              ) : (
-                records?.map((rec: any) => (
+            ) : (
+              records.map((rec: any) => {
+                const { work, extra } = calcHours(rec.check_in, rec.check_out)
+                return (
                   <TableRow key={rec.id} className="border-zinc-800">
                     <TableCell className="font-medium">{rec.profiles?.full_name}</TableCell>
-                    <TableCell>{new Date(rec.check_in).toLocaleTimeString()}</TableCell>
-                    <TableCell>{rec.check_out ? new Date(rec.check_out).toLocaleTimeString() : '--'}</TableCell>
-                    <TableCell>
-                      <Badge className={rec.check_out ? 'bg-zinc-700' : 'bg-emerald-500/20 text-emerald-400'}>
-                        {rec.check_out ? 'Half-day / Completed' : 'Present'}
-                      </Badge>
+                    <TableCell className="font-mono text-sm">
+                      {new Date(rec.check_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </TableCell>
+                    <TableCell className="font-mono text-sm">
+                      {rec.check_out
+                        ? new Date(rec.check_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        : '--'}
+                    </TableCell>
+                    <TableCell className="font-mono text-sm">{work}</TableCell>
+                    <TableCell className="font-mono text-sm text-emerald-400">{extra}</TableCell>
                   </TableRow>
-                ))
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+                )
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   )
 }

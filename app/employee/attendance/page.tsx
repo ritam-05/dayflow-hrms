@@ -1,82 +1,101 @@
+import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
-import { checkIn, checkOut } from '@/app/employee/actions'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Clock } from 'lucide-react'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
-export default async function AttendancePage() {
+function calcHours(checkIn: string, checkOut: string | null) {
+  if (!checkOut) return { work: '--', extra: '--' }
+  const diffMs = new Date(checkOut).getTime() - new Date(checkIn).getTime()
+  const totalMins = Math.max(0, Math.floor(diffMs / 60000))
+  const hrs = Math.floor(totalMins / 60)
+  const mins = totalMins % 60
+  const extraMins = Math.max(0, totalMins - 480)
+  return {
+    work: `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`,
+    extra: `${String(Math.floor(extraMins / 60)).padStart(2, '0')}:${String(extraMins % 60).padStart(2, '0')}`,
+  }
+}
+
+export default async function EmployeeAttendancePage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-  
-  const today = new Date().toISOString().split('T')[0]
-  
-  // Fetch today's attendance record
-  const { data: record } = await supabase
-    .from('attendance')
-    .select('*')
-    .eq('employee_id', user?.id)
-    .eq('date', today)
-    .single()
+  if (!user) redirect('/login')
 
-  const hasCheckedIn = !!record?.check_in
-  const hasCheckedOut = !!record?.check_out
+  const [{ data: records }, { count: leavesCount }] = await Promise.all([
+    supabase.from('attendance').select('*').eq('employee_id', user.id).order('date', { ascending: false }),
+    supabase.from('leave_requests').select('*', { count: 'exact', head: true }).eq('employee_id', user.id).eq('status', 'Approved'),
+  ])
+
+  const presentDays = records?.length || 0
+  const totalWorkingDays = 22
 
   return (
-    <div className="space-y-6 max-w-3xl mx-auto mt-8">
-      <div>
-        <h2 className="text-3xl font-bold tracking-tight">Daily Attendance</h2>
-        <p className="text-zinc-400">Log your work hours and track your daily presence.</p>
+    <div className="space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">My Attendance</h1>
+          <p className="text-sm text-zinc-400">
+            {new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
+          </p>
+        </div>
+
+        {/* 3 Summary Badges from Wireframe */}
+        <div className="flex flex-wrap gap-3">
+          <div className="px-4 py-2 rounded-lg border border-zinc-800 bg-zinc-900/70 text-center">
+            <p className="text-xs text-zinc-400">Days Present</p>
+            <p className="text-lg font-bold text-emerald-400">{presentDays}</p>
+          </div>
+          <div className="px-4 py-2 rounded-lg border border-zinc-800 bg-zinc-900/70 text-center">
+            <p className="text-xs text-zinc-400">Leaves Taken</p>
+            <p className="text-lg font-bold text-sky-400">{leavesCount || 0}</p>
+          </div>
+          <div className="px-4 py-2 rounded-lg border border-zinc-800 bg-zinc-900/70 text-center">
+            <p className="text-xs text-zinc-400">Total Working Days</p>
+            <p className="text-lg font-bold text-zinc-100">{totalWorkingDays}</p>
+          </div>
+        </div>
       </div>
 
-      <Card className="bg-zinc-900/50 border-zinc-800">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Clock className="w-5 h-5 text-violet-400" />
-            Today's Status
-          </CardTitle>
-          <CardDescription>
-            {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col items-center justify-center py-8 space-y-6">
-          
-          <div className="text-center space-y-2">
-            {hasCheckedOut ? (
-              <h3 className="text-2xl font-bold text-zinc-300">Shift Completed</h3>
-            ) : hasCheckedIn ? (
-              <h3 className="text-2xl font-bold text-emerald-400">Currently Clocked In</h3>
+      <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 overflow-hidden">
+        <Table>
+          <TableHeader>
+            <TableRow className="border-zinc-800">
+              <TableHead>Date</TableHead>
+              <TableHead>Check In</TableHead>
+              <TableHead>Check Out</TableHead>
+              <TableHead>Work Hours</TableHead>
+              <TableHead>Extra Hours</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {!records?.length ? (
+              <TableRow>
+                <TableCell colSpan={5} className="text-center py-8 text-zinc-400">
+                  No attendance logs yet. Use the topbar dot to Check In.
+                </TableCell>
+              </TableRow>
             ) : (
-              <h3 className="text-2xl font-bold text-zinc-400">Not Clocked In</h3>
+              records.map((rec: any) => {
+                const { work, extra } = calcHours(rec.check_in, rec.check_out)
+                return (
+                  <TableRow key={rec.id} className="border-zinc-800">
+                    <TableCell className="font-mono text-sm">{rec.date}</TableCell>
+                    <TableCell className="font-mono text-sm">
+                      {new Date(rec.check_in).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </TableCell>
+                    <TableCell className="font-mono text-sm">
+                      {rec.check_out
+                        ? new Date(rec.check_out).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        : '--'}
+                    </TableCell>
+                    <TableCell className="font-mono text-sm">{work}</TableCell>
+                    <TableCell className="font-mono text-sm text-emerald-400">{extra}</TableCell>
+                  </TableRow>
+                )
+              })
             )}
-            
-            {hasCheckedIn && (
-              <p className="text-sm text-zinc-500">
-                Clocked in at: {new Date(record.check_in).toLocaleTimeString()}
-              </p>
-            )}
-          </div>
-
-          {!hasCheckedIn ? (
-            // @ts-ignore
-            <form action={checkIn}>
-              <Button size="lg" className="bg-violet-600 hover:bg-violet-700 text-white w-48 h-12 text-lg rounded-full">
-                Check In
-              </Button>
-            </form>
-          ) : !hasCheckedOut ? (
-            // @ts-ignore
-            <form action={checkOut}>
-              <Button size="lg" variant="destructive" className="w-48 h-12 text-lg rounded-full">
-                Check Out
-              </Button>
-            </form>
-          ) : (
-            <Button size="lg" disabled className="w-48 h-12 text-lg rounded-full bg-zinc-800 text-zinc-500">
-              Done for the day
-            </Button>
-          )}
-        </CardContent>
-      </Card>
+          </TableBody>
+        </Table>
+      </div>
     </div>
   )
 }
