@@ -43,18 +43,40 @@ export async function updateProfileDetails(targetUserId: string, payload: Record
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Not authenticated' }
 
-  // If job_title changed and yearly_wage wasn't explicitly overridden by HR, sync CTC from TECH_ROLES
-  if (payload.job_title && payload.yearly_wage === undefined) {
-    const matched = TECH_ROLES.find((r) => r.title === payload.job_title)
+  const [{ data: viewer }, { data: target }] = await Promise.all([
+    supabase.from('profiles').select('role').eq('id', user.id).single(),
+    supabase.from('profiles').select('job_title').eq('id', targetUserId).single(),
+  ])
+
+  const isHR = viewer?.role === 'HR'
+  const updateData = { ...payload }
+
+  // Employees can only set job_title once (when it is 'Unassigned' or empty)
+  if (!isHR) {
+    const alreadySet = Boolean(target?.job_title && target.job_title !== 'Unassigned')
+    if (alreadySet) {
+      delete updateData.job_title
+      delete updateData.department
+      delete updateData.yearly_wage
+    } else if (updateData.job_title && updateData.job_title !== 'Unassigned') {
+      const matched = TECH_ROLES.find((r) => r.title === updateData.job_title)
+      if (matched) {
+        updateData.yearly_wage = matched.yearlyWage
+        updateData.department = matched.department
+      }
+    }
+  } else if (updateData.job_title && updateData.yearly_wage === undefined) {
+    // HR changing role without an explicit custom CTC override
+    const matched = TECH_ROLES.find((r) => r.title === updateData.job_title)
     if (matched) {
-      payload.yearly_wage = matched.yearlyWage
-      payload.department = matched.department
+      updateData.yearly_wage = matched.yearlyWage
+      updateData.department = matched.department
     }
   }
 
   const { error } = await supabase
     .from('profiles')
-    .update(payload)
+    .update(updateData)
     .eq('id', targetUserId)
 
   if (error) return { error: error.message }

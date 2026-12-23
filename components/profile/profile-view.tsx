@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { Pencil, Save, Check, Loader2 } from 'lucide-react'
+import { Pencil, Save, Check, Loader2, Plus, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { TECH_ROLES, calculateSalaryBreakdown } from '@/lib/salary-utils'
 import { updateProfileDetails } from '@/app/actions/hrms'
@@ -19,10 +19,14 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
   const showSalaryTab = viewerRole === 'HR' || isOwnProfile
   const canEditSalary = viewerRole === 'HR'
 
-  const [activeTab, setActiveTab] = useState<'resume' | 'private' | 'salary'>('resume')
+  const [activeTab, setActiveTab] = useState<'professional' | 'private' | 'salary'>('professional')
+  const [roleLocked, setRoleLocked] = useState<boolean>(
+    viewerRole !== 'HR' && Boolean(profile.job_title && profile.job_title !== 'Unassigned')
+  )
+
   const [form, setForm] = useState({
     full_name: profile.full_name || '',
-    job_title: profile.job_title || 'Graduate Engineer Trainee (SWE)',
+    job_title: profile.job_title && profile.job_title !== 'Unassigned' ? profile.job_title : '',
     department: profile.department || 'Engineering',
     manager_name: profile.manager_name || 'Priya Sharma',
     location: profile.location || 'Bengaluru, India',
@@ -33,6 +37,8 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
     about: profile.about || '',
     what_i_love: profile.what_i_love || '',
     hobbies: profile.hobbies || '',
+    skills: (profile.skills as string[]) || ['TypeScript', 'Next.js', 'PostgreSQL'],
+    certifications: (profile.certifications as string[]) || ['AWS Cloud Practitioner'],
     dob: profile.dob || '',
     address: profile.address || '',
     nationality: profile.nationality || 'Indian',
@@ -41,12 +47,15 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
     marital_status: profile.marital_status || '',
   })
 
+  const [newSkill, setNewSkill] = useState('')
+  const [newCert, setNewCert] = useState('')
   const [avatarUrl, setAvatarUrl] = useState<string | null>(profile.avatar_url)
   const [uploading, setUploading] = useState(false)
   const [saved, setSaved] = useState(false)
   const [isPending, startTransition] = useTransition()
 
   const breakdown = calculateSalaryBreakdown(Number(form.yearly_wage) || 0)
+  const canEditRole = canEdit && (viewerRole === 'HR' || !roleLocked)
 
   const handleRoleSelect = (newTitle: string) => {
     const matched = TECH_ROLES.find((r) => r.title === newTitle)
@@ -56,6 +65,28 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
       department: matched ? matched.department : prev.department,
       yearly_wage: matched ? matched.yearlyWage : prev.yearly_wage,
     }))
+  }
+
+  const addSkill = () => {
+    const trimmed = newSkill.trim()
+    if (!trimmed || form.skills.includes(trimmed)) return
+    setForm((prev) => ({ ...prev, skills: [...prev.skills, trimmed] }))
+    setNewSkill('')
+  }
+
+  const removeSkill = (skill: string) => {
+    setForm((prev) => ({ ...prev, skills: prev.skills.filter((s) => s !== skill) }))
+  }
+
+  const addCert = () => {
+    const trimmed = newCert.trim()
+    if (!trimmed || form.certifications.includes(trimmed)) return
+    setForm((prev) => ({ ...prev, certifications: [...prev.certifications, trimmed] }))
+    setNewCert('')
+  }
+
+  const removeCert = (cert: string) => {
+    setForm((prev) => ({ ...prev, certifications: prev.certifications.filter((c) => c !== cert) }))
   }
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -77,9 +108,18 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
 
   const handleSave = () => {
     startTransition(async () => {
-      await updateProfileDetails(profile.id, form)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
+      const payload = {
+        ...form,
+        job_title: form.job_title || 'Unassigned',
+      }
+      const res = await updateProfileDetails(profile.id, payload)
+      if (!res?.error) {
+        if (viewerRole !== 'HR' && form.job_title) {
+          setRoleLocked(true)
+        }
+        setSaved(true)
+        setTimeout(() => setSaved(false), 2000)
+      }
     })
   }
 
@@ -118,21 +158,26 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
         <div className="md:col-span-5 space-y-2">
           <h2 className="text-xl font-bold">{form.full_name}</h2>
           <div>
-            <label className="text-xs text-zinc-400">Hired Role / Designation</label>
-            {canEdit ? (
+            <label className="text-xs text-zinc-400">Job Profile / Designation</label>
+            {canEditRole ? (
               <select
                 value={form.job_title}
                 onChange={(e) => handleRoleSelect(e.target.value)}
                 className="w-full mt-1 rounded-md bg-zinc-950 border border-zinc-800 px-3 py-1.5 text-sm text-zinc-100"
               >
+                <option value="" disabled>
+                  Select your job profile...
+                </option>
                 {TECH_ROLES.map((r) => (
                   <option key={r.title} value={r.title}>
-                    {r.title} ({r.lpaLabel})
+                    {r.title}
                   </option>
                 ))}
               </select>
             ) : (
-              <p className="text-sm text-violet-300 font-medium">{form.job_title}</p>
+              <p className="text-sm text-violet-300 font-medium mt-0.5">
+                {form.job_title || 'Unassigned'}
+              </p>
             )}
           </div>
           <p className="text-sm text-zinc-400">Email: <span className="text-zinc-200">{profile.email}</span></p>
@@ -150,23 +195,23 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
 
       {/* Tabs */}
       <div className="flex gap-2 border-b border-zinc-800">
-        {(['resume', 'private', ...(showSalaryTab ? ['salary'] : [])] as const).map((tab) => (
+        {(['professional', 'private', ...(showSalaryTab ? ['salary'] : [])] as const).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab as any)}
-            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors capitalize ${
+            className={`px-4 py-2.5 text-sm font-medium border-b-2 transition-colors ${
               activeTab === tab
                 ? 'border-violet-500 text-violet-300'
                 : 'border-transparent text-zinc-400 hover:text-zinc-200'
             }`}
           >
-            {tab === 'private' ? 'Private Info' : tab === 'salary' ? 'Salary Info' : 'Resume'}
+            {tab === 'professional' ? 'Professional Info' : tab === 'private' ? 'Private Info' : 'Salary Info'}
           </button>
         ))}
       </div>
 
-      {/* TAB 1: RESUME */}
-      {activeTab === 'resume' && (
+      {/* TAB 1: PROFESSIONAL INFO */}
+      {activeTab === 'professional' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="md:col-span-2 space-y-4 rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
             <div>
@@ -202,23 +247,87 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
           </div>
 
           <div className="space-y-4">
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
-              <h3 className="text-sm font-semibold mb-3">Skills</h3>
+            {/* Editable Skills */}
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+              <h3 className="text-sm font-semibold">Skills</h3>
               <div className="flex flex-wrap gap-2">
-                {(profile.skills || ['TypeScript', 'Next.js', 'PostgreSQL']).map((s: string) => (
-                  <span key={s} className="px-2.5 py-1 rounded-full text-xs bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                {form.skills.map((s) => (
+                  <span
+                    key={s}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-violet-500/15 text-violet-300 border border-violet-500/30"
+                  >
                     {s}
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => removeSkill(s)}
+                        className="hover:text-red-400 transition-colors"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
                   </span>
                 ))}
               </div>
+              {canEdit && (
+                <div className="flex gap-2 pt-1">
+                  <Input
+                    value={newSkill}
+                    onChange={(e) => setNewSkill(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addSkill()
+                      }
+                    }}
+                    placeholder="Add skill..."
+                    className="h-8 text-xs bg-zinc-950 border-zinc-800"
+                  />
+                  <Button type="button" size="sm" variant="outline" onClick={addSkill} className="h-8 px-2.5">
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
             </div>
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5">
-              <h3 className="text-sm font-semibold mb-3">Certifications</h3>
+
+            {/* Editable Certifications */}
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+              <h3 className="text-sm font-semibold">Certifications</h3>
               <ul className="space-y-2 text-sm text-zinc-300">
-                {(profile.certifications || ['AWS Cloud Practitioner']).map((c: string) => (
-                  <li key={c}>• {c}</li>
+                {form.certifications.map((c) => (
+                  <li key={c} className="flex items-center justify-between gap-2">
+                    <span className="truncate">• {c}</span>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => removeCert(c)}
+                        className="text-zinc-500 hover:text-red-400 transition-colors shrink-0"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </li>
                 ))}
               </ul>
+              {canEdit && (
+                <div className="flex gap-2 pt-1">
+                  <Input
+                    value={newCert}
+                    onChange={(e) => setNewCert(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addCert()
+                      }
+                    }}
+                    placeholder="Add certification..."
+                    className="h-8 text-xs bg-zinc-950 border-zinc-800"
+                  />
+                  <Button type="button" size="sm" variant="outline" onClick={addCert} className="h-8 px-2.5">
+                    <Plus className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
         </div>
