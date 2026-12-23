@@ -1,17 +1,37 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, useEffect, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { LogOut, User, ArrowRight, Loader2 } from 'lucide-react'
+import {
+  LogOut,
+  User,
+  ArrowRight,
+  Loader2,
+  Bell,
+  LogIn,
+  CalendarClock,
+  CheckCircle2,
+  XCircle,
+} from 'lucide-react'
 import { toggleCheckInOut } from '@/app/actions/hrms'
 import { logout } from '@/app/auth/actions'
+
+export interface NotificationItem {
+  id: string
+  type: 'check_in' | 'check_out' | 'leave_request' | 'leave_approved' | 'leave_rejected'
+  title: string
+  message: string
+  timestamp: string
+  href: string
+}
 
 interface TopbarShellProps {
   role: 'HR' | 'Employee'
   fullName: string
   avatarUrl?: string | null
   todayAttendance?: { check_in: string; check_out: string | null } | null
+  notifications?: NotificationItem[]
   children: React.ReactNode
 }
 
@@ -20,12 +40,36 @@ export function TopbarShell({
   fullName,
   avatarUrl,
   todayAttendance,
+  notifications = [],
   children,
 }: TopbarShellProps) {
   const pathname = usePathname()
   const [systrayOpen, setSystrayOpen] = useState(false)
+  const [notifOpen, setNotifOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [readIds, setReadIds] = useState<string[]>([])
   const [isPending, startTransition] = useTransition()
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('dayflow_read_notifs')
+      if (saved) setReadIds(JSON.parse(saved))
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
+  const unreadCount = notifications.filter((n) => !readIds.includes(n.id)).length
+
+  const markAllRead = () => {
+    const allIds = Array.from(new Set([...readIds, ...notifications.map((n) => n.id)]))
+    setReadIds(allIds)
+    try {
+      localStorage.setItem('dayflow_read_notifs', JSON.stringify(allIds))
+    } catch {
+      // ignore
+    }
+  }
 
   const base = role === 'HR' ? '/admin' : '/employee'
   const navLinks = [
@@ -51,9 +95,23 @@ export function TopbarShell({
     .toUpperCase()
     .slice(0, 2)
 
+  const renderNotifIcon = (type: NotificationItem['type']) => {
+    switch (type) {
+      case 'check_in':
+        return <LogIn className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+      case 'check_out':
+        return <LogOut className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+      case 'leave_request':
+        return <CalendarClock className="h-4 w-4 text-sky-400 shrink-0 mt-0.5" />
+      case 'leave_approved':
+        return <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+      case 'leave_rejected':
+        return <XCircle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+    }
+  }
+
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex flex-col">
-      {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 h-16 border-b border-zinc-800 bg-zinc-950/90 backdrop-blur px-6 flex items-center justify-between">
         <div className="flex items-center gap-8">
           <Link href={`${base}/dashboard`} className="flex items-center gap-2 font-bold text-lg tracking-tight">
@@ -81,13 +139,78 @@ export function TopbarShell({
           </nav>
         </div>
 
-        {/* Right Controls: Check-In Dot + Avatar */}
-        <div className="flex items-center gap-4 relative">
+        {/* Right Controls: Notification Bell + Check-In Dot + Avatar */}
+        <div className="flex items-center gap-3 relative">
+          {/* Notification Bell */}
+          <div className="relative">
+            <button
+              onClick={() => {
+                const next = !notifOpen
+                setNotifOpen(next)
+                setSystrayOpen(false)
+                setMenuOpen(false)
+                if (next && unreadCount > 0) markAllRead()
+              }}
+              title="Notifications"
+              className="relative p-2 rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900 transition-colors"
+            >
+              <Bell className="h-5 w-5" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1 right-1 h-4 min-w-4 px-1 rounded-full bg-violet-600 text-[10px] font-bold text-white flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {notifOpen && (
+              <div className="absolute right-0 mt-2 w-80 rounded-lg border border-zinc-800 bg-zinc-900 shadow-xl z-50 overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-zinc-800 flex items-center justify-between">
+                  <span className="text-sm font-semibold">Notifications</span>
+                  <span className="text-xs text-zinc-400">
+                    {role === 'HR' ? 'Attendance & Leaves' : 'Leave Updates'}
+                  </span>
+                </div>
+
+                <div className="max-h-80 overflow-y-auto divide-y divide-zinc-800/70">
+                  {notifications.length === 0 ? (
+                    <p className="p-6 text-center text-xs text-zinc-400">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    notifications.map((n) => (
+                      <Link
+                        key={n.id}
+                        href={n.href}
+                        onClick={() => setNotifOpen(false)}
+                        className="flex items-start gap-3 px-4 py-3 hover:bg-zinc-800/70 transition-colors"
+                      >
+                        {renderNotifIcon(n.type)}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-zinc-100">{n.title}</p>
+                          <p className="text-xs text-zinc-400 mt-0.5 line-clamp-2">{n.message}</p>
+                          <p className="text-[10px] text-zinc-500 mt-1 font-mono">
+                            {new Date(n.timestamp).toLocaleString('en-IN', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </p>
+                        </div>
+                      </Link>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Status Dot / Systray Trigger */}
           <div className="relative">
             <button
               onClick={() => {
                 setSystrayOpen(!systrayOpen)
+                setNotifOpen(false)
                 setMenuOpen(false)
               }}
               title={isCheckedIn ? 'Checked In' : 'Not Checked In'}
@@ -149,6 +272,7 @@ export function TopbarShell({
             <button
               onClick={() => {
                 setMenuOpen(!menuOpen)
+                setNotifOpen(false)
                 setSystrayOpen(false)
               }}
               className="h-9 w-9 rounded-full overflow-hidden border border-zinc-700 bg-zinc-800 flex items-center justify-center text-xs font-semibold hover:border-violet-500 transition-colors"

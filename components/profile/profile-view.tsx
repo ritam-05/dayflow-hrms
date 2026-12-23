@@ -15,9 +15,14 @@ interface ProfileViewProps {
 }
 
 export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewProps) {
-  const canEdit = isOwnProfile || viewerRole === 'HR'
-  const showSalaryTab = viewerRole === 'HR' || isOwnProfile
-  const canEditSalary = viewerRole === 'HR'
+  const isTargetHR = profile.role === 'HR'
+
+  // One HR cannot edit another HR's profile
+  const canEdit = isOwnProfile || (viewerRole === 'HR' && !isTargetHR)
+  // An HR's salary cannot be viewed by anyone else (only themselves)
+  const showSalaryTab = isOwnProfile || (viewerRole === 'HR' && !isTargetHR)
+  // Only HR can edit employee salaries; HR's own 12 LPA is fixed
+  const canEditSalary = viewerRole === 'HR' && !isTargetHR
 
   const [activeTab, setActiveTab] = useState<'professional' | 'private' | 'salary'>('professional')
   const [roleLocked, setRoleLocked] = useState<boolean>(
@@ -26,12 +31,16 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
 
   const [form, setForm] = useState({
     full_name: profile.full_name || '',
-    job_title: profile.job_title && profile.job_title !== 'Unassigned' ? profile.job_title : '',
-    department: profile.department || 'Engineering',
+    job_title: isTargetHR
+      ? 'HR'
+      : profile.job_title && profile.job_title !== 'Unassigned'
+      ? profile.job_title
+      : '',
+    department: isTargetHR ? 'Human Resources' : profile.department || 'Engineering',
     manager_name: profile.manager_name || 'Priya Sharma',
     location: profile.location || 'Bengaluru, India',
     mobile: profile.mobile || '',
-    yearly_wage: Number(profile.yearly_wage || 600000),
+    yearly_wage: isTargetHR ? 1200000 : Number(profile.yearly_wage || 600000),
     working_days_per_week: Number(profile.working_days_per_week || 5),
     break_time_hrs: Number(profile.break_time_hrs || 1),
     about: profile.about || '',
@@ -55,7 +64,7 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
   const [isPending, startTransition] = useTransition()
 
   const breakdown = calculateSalaryBreakdown(Number(form.yearly_wage) || 0)
-  const canEditRole = canEdit && (viewerRole === 'HR' || !roleLocked)
+  const canEditRole = !isTargetHR && canEdit && (viewerRole === 'HR' || !roleLocked)
 
   const handleRoleSelect = (newTitle: string) => {
     const matched = TECH_ROLES.find((r) => r.title === newTitle)
@@ -110,7 +119,8 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
     startTransition(async () => {
       const payload = {
         ...form,
-        job_title: form.job_title || 'Unassigned',
+        job_title: isTargetHR ? 'HR' : form.job_title || 'Unassigned',
+        yearly_wage: isTargetHR ? 1200000 : form.yearly_wage,
       }
       const res = await updateProfileDetails(profile.id, payload)
       if (!res?.error) {
@@ -176,7 +186,7 @@ export function ProfileView({ profile, viewerRole, isOwnProfile }: ProfileViewPr
               </select>
             ) : (
               <p className="text-sm text-violet-300 font-medium mt-0.5">
-                {form.job_title || 'Unassigned'}
+                {isTargetHR ? 'HR' : form.job_title || 'Unassigned'}
               </p>
             )}
           </div>

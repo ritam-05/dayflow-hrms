@@ -45,28 +45,42 @@ export async function updateProfileDetails(targetUserId: string, payload: Record
 
   const [{ data: viewer }, { data: target }] = await Promise.all([
     supabase.from('profiles').select('role').eq('id', user.id).single(),
-    supabase.from('profiles').select('job_title').eq('id', targetUserId).single(),
+    supabase.from('profiles').select('role, job_title').eq('id', targetUserId).single(),
   ])
 
   const isHR = viewer?.role === 'HR'
+  const isTargetHR = target?.role === 'HR'
+  const isSelf = user.id === targetUserId
+
+  // Block editing another HR's profile (or any other user if not HR)
+  if (!isSelf && (!isHR || isTargetHR)) {
+    return { error: 'Not authorized to edit this profile' }
+  }
+
   const updateData = { ...payload }
 
-  // Employees can only set job_title once (when it is 'Unassigned' or empty)
-  if (!isHR) {
+  if (isTargetHR) {
+    // HR job profile and 12 LPA salary are permanently fixed
+    updateData.job_title = 'HR'
+    updateData.department = 'Human Resources'
+    updateData.yearly_wage = 1200000
+  } else if (!isHR) {
+    // Non-HR users can never manually set yearly_wage
+    delete updateData.yearly_wage
+
     const alreadySet = Boolean(target?.job_title && target.job_title !== 'Unassigned')
     if (alreadySet) {
       delete updateData.job_title
       delete updateData.department
-      delete updateData.yearly_wage
     } else if (updateData.job_title && updateData.job_title !== 'Unassigned') {
       const matched = TECH_ROLES.find((r) => r.title === updateData.job_title)
-      if (matched) {
-        updateData.yearly_wage = matched.yearlyWage
-        updateData.department = matched.department
+      if (!matched) {
+        return { error: 'Invalid job profile selected' }
       }
+      updateData.yearly_wage = matched.yearlyWage
+      updateData.department = matched.department
     }
   } else if (updateData.job_title && updateData.yearly_wage === undefined) {
-    // HR changing role without an explicit custom CTC override
     const matched = TECH_ROLES.find((r) => r.title === updateData.job_title)
     if (matched) {
       updateData.yearly_wage = matched.yearlyWage

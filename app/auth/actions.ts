@@ -34,6 +34,7 @@ export async function signup(formData: FormData) {
 
   // 3. Create their profile in the database
   if (data.user) {
+    const isHR = role === 'HR'
     const { error: profileError } = await supabase
       .from('profiles')
       .insert([
@@ -43,8 +44,11 @@ export async function signup(formData: FormData) {
           full_name: fullName,
           email: email,
           role: role,
-          employment_status: 'Active'
-        }
+          job_title: isHR ? 'HR' : 'Unassigned',
+          department: isHR ? 'Human Resources' : 'Engineering',
+          yearly_wage: isHR ? 1200000 : 600000,
+          employment_status: 'Active',
+        },
       ])
 
     if (profileError) {
